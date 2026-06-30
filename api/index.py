@@ -1,11 +1,15 @@
 import os
-import csv
 import asyncio
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel
 from google.antigravity import Agent, LocalAgentConfig
 
 app = FastAPI()
+
+# Pydantic model for request body validation
+class FeedbackRequest(BaseModel):
+    feedback_text: str
 
 # HTML page template (white-labeled)
 HTML_CONTENT = """<!DOCTYPE html>
@@ -41,14 +45,14 @@ HTML_CONTENT = """<!DOCTYPE html>
             display: flex;
             justify-content: center;
             align-items: center;
-            padding: 20px;
+            padding: 40px 20px;
             background-image: radial-gradient(circle at 10% 20%, rgba(37, 99, 235, 0.1) 0%, transparent 40%),
                               radial-gradient(circle at 90% 80%, rgba(37, 99, 235, 0.05) 0%, transparent 40%);
         }
         
         .container {
             width: 100%;
-            max-width: 800px;
+            max-width: 850px;
             background: var(--card-bg);
             backdrop-filter: blur(12px);
             -webkit-backdrop-filter: blur(12px);
@@ -56,12 +60,13 @@ HTML_CONTENT = """<!DOCTYPE html>
             border-radius: 16px;
             padding: 40px;
             box-shadow: var(--shadow);
-            transition: all 0.3s ease;
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
         }
         
         header {
             text-align: center;
-            margin-bottom: 30px;
         }
         
         h1 {
@@ -71,7 +76,7 @@ HTML_CONTENT = """<!DOCTYPE html>
             background: linear-gradient(135deg, #60a5fa 0%, #2563eb 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
-            margin-bottom: 10px;
+            margin-bottom: 8px;
         }
         
         p.subtitle {
@@ -80,17 +85,58 @@ HTML_CONTENT = """<!DOCTYPE html>
             font-weight: 400;
         }
         
+        .input-group, .output-group {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        
+        label {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.75px;
+        }
+        
+        textarea {
+            width: 100%;
+            background: rgba(0, 0, 0, 0.25);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 16px;
+            color: var(--text-color);
+            font-family: 'Inter', monospace;
+            font-size: 0.95rem;
+            line-height: 1.6;
+            resize: vertical;
+            outline: none;
+            transition: all 0.3s ease;
+        }
+        
+        textarea:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+        }
+        
+        #feedbackInput {
+            height: 180px;
+        }
+        
+        #reportOutput {
+            height: 320px;
+        }
+        
         .action-area {
             display: flex;
             justify-content: center;
-            margin-bottom: 30px;
         }
         
         button {
             background: linear-gradient(135deg, var(--primary) 0%, #1d4ed8 100%);
             color: white;
             border: none;
-            padding: 14px 32px;
+            padding: 14px 40px;
             font-size: 1rem;
             font-weight: 600;
             border-radius: 8px;
@@ -99,7 +145,7 @@ HTML_CONTENT = """<!DOCTYPE html>
             transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 12px;
         }
         
         button:hover {
@@ -132,40 +178,6 @@ HTML_CONTENT = """<!DOCTYPE html>
         @keyframes spin {
             to { transform: rotate(360deg); }
         }
-        
-        .output-area {
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-        }
-        
-        label {
-            font-size: 0.9rem;
-            font-weight: 600;
-            color: var(--text-muted);
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-        }
-        
-        textarea {
-            width: 100%;
-            height: 350px;
-            background: rgba(0, 0, 0, 0.2);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 16px;
-            color: var(--text-color);
-            font-family: 'Inter', monospace;
-            font-size: 0.95rem;
-            line-height: 1.6;
-            resize: none;
-            outline: none;
-            transition: border-color 0.3s ease;
-        }
-        
-        textarea:focus {
-            border-color: var(--primary);
-        }
     </style>
 </head>
 <body>
@@ -175,6 +187,19 @@ HTML_CONTENT = """<!DOCTYPE html>
             <p class="subtitle">Proprietary business intelligence engine for real-time customer data diagnostics</p>
         </header>
         
+        <div class="input-group">
+            <label for="feedbackInput">Input Raw Customer Feedback Data</label>
+            <textarea id="feedbackInput" placeholder="Enter customer reviews or tickets here (e.g. ID, Review text)...">Review_ID,Customer_Review
+101,The new shirt I bought is great, but it took three weeks to arrive. The shipping to the East Coast is way too slow.
+102,I love the design of the jacket, but the zipper broke after wearing it twice. Not great quality.
+103,Customer service was incredibly helpful when I needed to process a return. Great experience!
+104,Every time I try to add an item to my cart on the mobile app, it crashes. I gave up and bought it somewhere else.
+105,The prices are getting a little too high for basic t-shirts. I might start shopping elsewhere.
+106,My package arrived damaged. The box was crushed and the item inside was bent.
+107,I had a question about sizing and the live chat agent ignored me for 20 minutes before disconnecting. 
+108,The shoes fit perfectly! However, the tracking link never updated so I didn't know when they were coming.</textarea>
+        </div>
+        
         <div class="action-area">
             <button id="runBtn" onclick="runDiagnostics()">
                 <div class="spinner" id="spinner"></div>
@@ -182,9 +207,9 @@ HTML_CONTENT = """<!DOCTYPE html>
             </button>
         </div>
         
-        <div class="output-area">
-            <label for="report">Diagnostic Report Output</label>
-            <textarea id="report" readonly placeholder="Waiting for diagnostics run..."></textarea>
+        <div class="output-group">
+            <label for="reportOutput">Diagnostic Report Output</label>
+            <textarea id="reportOutput" readonly placeholder="Waiting for diagnostics run..."></textarea>
         </div>
     </div>
     
@@ -193,7 +218,14 @@ HTML_CONTENT = """<!DOCTYPE html>
             const btn = document.getElementById('runBtn');
             const spinner = document.getElementById('spinner');
             const btnText = document.getElementById('btnText');
-            const reportArea = document.getElementById('report');
+            const reportArea = document.getElementById('reportOutput');
+            const feedbackInput = document.getElementById('feedbackInput');
+            
+            const rawText = feedbackInput.value.trim();
+            if (!rawText) {
+                alert('Please input some customer feedback data before running diagnostics.');
+                return;
+            }
             
             btn.disabled = true;
             spinner.style.display = 'block';
@@ -201,7 +233,14 @@ HTML_CONTENT = """<!DOCTYPE html>
             reportArea.value = 'Contacting analyzer server and processing dataset...';
             
             try {
-                const response = await fetch('/api/analyze');
+                const response = await fetch('/api/analyze', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ feedback_text: rawText })
+                });
+                
                 if (!response.ok) {
                     throw new Error(`Server returned status: ${response.status}`);
                 }
@@ -223,32 +262,14 @@ HTML_CONTENT = """<!DOCTYPE html>
 def read_root():
     return HTML_CONTENT
 
-@app.get("/api/analyze")
-async def analyze_data():
-    # 1. Read customer reviews from CSV
-    reviews = []
-    csv_filename = 'customer_reviews.csv'
-    
-    # Try finding customer_reviews.csv in the current dir or parent dir (Vercel serverless environment path resolution)
-    if not os.path.exists(csv_filename):
-        csv_filename = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'customer_reviews.csv')
-        
-    try:
-        with open(csv_filename, mode='r', encoding='utf-8') as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                reviews.append(f"Review ID: {row['Review_ID']}\nFeedback: {row['Customer_Review']}\n")
-    except FileNotFoundError:
-        return {"report": f"Error: customer_reviews.csv not found at {csv_filename}."}
-
-    reviews_text = "\n---\n".join(reviews)
-
-    # 2. Build the prompt for the Operations Agent
+@app.post("/api/analyze")
+async def analyze_data(request: FeedbackRequest):
+    # 1. Inject the feedback_text received from the frontend directly into the Operations Agent's prompt
     prompt = f"""
 You are an automated Business Intelligence and Operations Agent. Your purpose is to analyze raw customer feedback data, categorize operational issues, and generate actionable insights for the executive management team.
 
-Here is the customer feedback data:
-{reviews_text}
+Here is the customer feedback data input by the user:
+{request.feedback_text}
 
 Instructions:
 1. Categorization: Read each piece of feedback and assign it to one of the following core business categories: [Shipping & Logistics, Product Quality, Customer Service, Website/App Experience, Pricing].
@@ -273,7 +294,7 @@ Detail the most urgent issues costing the business money or reputation.
 (Recommendation 2)
 """
 
-    # 3. Configure and run the Agent
+    # 2. Configure and run the Agent
     config = LocalAgentConfig()
     async with Agent(config) as agent:
         response = await agent.chat(prompt)
